@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>美洽云</title>
+  <link rel="icon" href="/logo/favicon.png">
+  <link rel="stylesheet" href="/meiqi.css">
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+</head>
+<body>
+  <div class="mq-shell">
+    <div class="mq-app mq-app-home">
+      <div class="mq-top">
+        <button class="mq-btn mq-btn-primary" type="button" onclick="location.href='/statistics'">统计批量查询</button>
+        <button class="mq-btn mq-btn-success" type="button" onclick="location.href='/code-change'">批量更换二维码</button>
+        <a class="mq-btn mq-btn-plain" href="/meiqi-admin" style="text-decoration:none;line-height:40px;">卡密后台</a>
+      </div>
+
+      <div class="mq-home-grid">
+        <section class="mq-home-left">
+          <div class="mq-logo-wrap">
+            <img class="mq-logo" src="/logo/favicon.png" alt="美洽云">
+            <div>
+              <h1 class="mq-brand">美洽云</h1>
+            </div>
+          </div>
+
+          <div class="mq-input-row">
+            <select id="codeType" class="mq-select">
+              <option value="-1">请选择</option>
+              <option value="0">微信</option>
+              <option value="1">QQ</option>
+              <option value="2">浏览器</option>
+              <option value="3">抖音</option>
+              <option value="4">微博</option>
+            </select>
+            <input id="cardCode" class="mq-input" type="text" placeholder="请输入卡密进行查询" autocomplete="off">
+          </div>
+
+          <button id="btnGetQr" class="mq-btn mq-btn-primary mq-btn-block" type="button" disabled>获取二维码 (请选择取码类型)</button>
+          <div id="toast" class="mq-toast"></div>
+        </section>
+
+        <section id="qrPanel" class="mq-panel mq-home-right">
+          <div id="channelTipEl" class="mq-tip"></div>
+          <div class="mq-qr-frame">
+            <canvas id="qrCanvas" width="360" height="360"></canvas>
+          </div>
+          <div id="statusText"></div>
+          <a id="urlText" class="mq-url" href="#" target="_blank" rel="noopener noreferrer"></a>
+          <div class="mq-actions">
+            <button id="btnReset" class="mq-btn mq-btn-primary" type="button">更换二维码</button>
+            <button id="btnCopy" class="mq-btn mq-btn-success" type="button">复制链接</button>
+            <button id="btnResetDomain" class="mq-btn mq-btn-primary" type="button">更换域名</button>
+            <button id="btnCopyNm" class="mq-btn mq-btn-success" type="button">活码强开专用</button>
+          </div>
+          <div class="mq-count">今日新增用户<strong id="userCount">0</strong></div>
+          <p class="mq-note">注意：二维码出现封禁，请点击更换二维码。(二维码未封禁也可以更换二维码 域名，可以随意切换二维码域名，但不要多点，服务器流畅，点击一下就行了)</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="loading" class="mq-loading">
+    <div class="mq-spinner"></div>
+    <div>加载中...</div>
+  </div>
+
+  <script src="/meiqi.js"></script>
+  <script>
+    const codeType = document.querySelector("#codeType");
+    const cardCode = document.querySelector("#cardCode");
+    const btnGetQr = document.querySelector("#btnGetQr");
+    const qrPanel = document.querySelector("#qrPanel");
+    const channelTipEl = document.querySelector("#channelTipEl");
+    const statusText = document.querySelector("#statusText");
+    const urlText = document.querySelector("#urlText");
+    const userCount = document.querySelector("#userCount");
+    const toast = document.querySelector("#toast");
+    const loading = document.querySelector("#loading");
+    const qrCanvas = document.querySelector("#qrCanvas");
+    let qrData = {};
+
+    function updateBtnState() {
+      const selected = Number(codeType.value) > -1;
+      btnGetQr.disabled = !selected;
+      btnGetQr.textContent = selected ? "获取二维码" : "获取二维码 (请选择取码类型)";
+    }
+
+    function currentPayload(extra = {}) {
+      const code = parseSingleCard(cardCode.value);
+      return { code, codeType: Number(codeType.value), ...extra };
+    }
+
+    async function renderQr(data) {
+      qrData = data;
+      const type = data.codeType ?? Number(codeType.value);
+      channelTipEl.textContent = getChannelTip(type);
+      userCount.textContent = data.count ?? 0;
+      urlText.textContent = data.url || "";
+      urlText.href = data.url || "#";
+      statusText.className = String(data.status) === "0" ? "mq-status-ok" : "mq-status-bad";
+      statusText.textContent = `${String(data.status) === "0" ? "（正常）" : "（封禁）"}检测时间：${new Date().toLocaleTimeString()}`;
+      await drawQr(qrCanvas, data.url, data.img || "/logo/favicon.png", 360);
+      qrPanel.classList.add("is-visible");
+      document.querySelector(".mq-home-grid").classList.add("has-qr");
+    }
+
+    async function handleGetQr() {
+      const code = parseSingleCard(cardCode.value);
+      if (!code) return showToast(toast, "卡密错误", true);
+      if (code.split("\n").length > 1) return showToast(toast, "二维码只支持单个查询", true);
+
+      setLoading(loading, true);
+      try {
+        const result = await getQrCode(currentPayload());
+        if (result.code !== 200) {
+          showToast(toast, `卡密未激活或者卡密错误(${result.code})`, true);
+          return;
+        }
+        await renderQr(result.data);
+        showToast(toast, "获取成功");
+      } catch (error) {
+        showToast(toast, error.message || "获取失败", true);
+      } finally {
+        setLoading(loading, false);
+      }
+    }
+
+    async function handleReset(useOther = false) {
+      const code = parseSingleCard(cardCode.value);
+      if (!code) return showToast(toast, "卡密错误", true);
+
+      const payload = currentPayload();
+      if (qrData.leixing) payload.leixing = qrData.leixing;
+      if (useOther && qrData.url) payload.url = qrData.url;
+
+      setLoading(loading, true);
+      try {
+        const result = useOther ? await resetQrCodeOther(payload) : await resetQrCode(payload);
+        if (result.code !== 200) {
+          showToast(toast, `卡密未激活或者卡密错误(${result.code})`, true);
+          return;
+        }
+        if (result.data) {
+          await renderQr(result.data);
+        } else {
+          await handleGetQr();
+        }
+        showToast(toast, useOther ? "域名更换成功" : "二维码更换成功");
+      } catch (error) {
+        showToast(toast, error.message || "操作失败", true);
+      } finally {
+        setLoading(loading, false);
+      }
+    }
+
+    codeType.addEventListener("change", () => {
+      updateBtnState();
+      if (Number(codeType.value) > -1 && parseSingleCard(cardCode.value)) handleGetQr();
+    });
+
+    cardCode.addEventListener("input", () => {
+      qrPanel.classList.remove("is-visible");
+      document.querySelector(".mq-home-grid").classList.remove("has-qr");
+      urlText.textContent = "";
+    });
+
+    btnGetQr.addEventListener("click", handleGetQr);
+    document.querySelector("#btnReset").addEventListener("click", () => handleReset(false));
+    document.querySelector("#btnResetDomain").addEventListener("click", () => handleReset(true));
+    document.querySelector("#btnCopy").addEventListener("click", async () => {
+      if (!qrData.url) return;
+      await copyText(qrData.url);
+      showToast(toast, "复制成功！");
+    });
+    document.querySelector("#btnCopyNm").addEventListener("click", async () => {
+      if (!qrData.nmUrl) return showToast(toast, "暂无活码链接", true);
+      await copyText(qrData.nmUrl);
+      showToast(toast, "复制成功！");
+    });
+
+    updateBtnState();
+  </script>
+</body>
+</html>

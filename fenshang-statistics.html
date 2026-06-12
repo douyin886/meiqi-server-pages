@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>统计批量查询</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="fs-body">
+  <main class="fs-page">
+    <section class="fs-card">
+      <header class="fs-header">
+        <div>
+          <h1>统计批量查询</h1>
+          <p>对接原站 api/index/getCount</p>
+        </div>
+        <a href="/fenshang.html">返回粉商查询</a>
+      </header>
+
+      <form id="batchForm">
+        <textarea name="accounts" placeholder="请输入卡密，一行一个"></textarea>
+        <button class="fs-main-button" type="submit">开始统计</button>
+      </form>
+
+      <div class="fs-result" id="batchResult"></div>
+      <div class="fs-admin-table-wrap" style="margin-top:16px;">
+        <table class="fs-admin-table" id="statsTable">
+          <thead>
+            <tr>
+              <th>卡密</th>
+              <th>总数</th>
+              <th>近7日</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const CARD_RE = /^[a-zA-Z0-9]{2,5}-[a-zA-Z0-9]{8,}$/;
+    const batchForm = document.querySelector("#batchForm");
+    const batchResult = document.querySelector("#batchResult");
+    const tbody = document.querySelector("#statsTable tbody");
+    const params = new URLSearchParams(location.search);
+    const preset = params.get("account");
+
+    if (preset) {
+      batchForm.accounts.value = preset;
+    }
+
+    function showResult(text, isError = false) {
+      batchResult.style.display = "block";
+      batchResult.className = `fs-result ${isError ? "is-error" : "is-ok"}`;
+      batchResult.textContent = text;
+    }
+
+    batchForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const lines = String(new FormData(batchForm).get("accounts") || "")
+        .split(/\r?\n/)
+        .map(item => item.replace(/\s+/g, "").trim())
+        .filter(Boolean);
+
+      if (!lines.length) {
+        showResult("请输入至少一个卡密", true);
+        return;
+      }
+
+      if (lines.some(item => !CARD_RE.test(item))) {
+        showResult("存在格式错误的卡密", true);
+        return;
+      }
+
+      showResult("正在统计...");
+      tbody.innerHTML = "";
+
+      try {
+        const response = await fetch("/api/fenshang/getCount", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ account: lines.join("\n") })
+        });
+        const result = await response.json();
+
+        if (result.code !== 0 || !result.data || !result.data.length) {
+          showResult(result.msg || "获取失败！", true);
+          return;
+        }
+
+        const rows = result.data.map(item => {
+          const allnum = Array.isArray(item.num) ? item.num.reduce((sum, n) => sum + n, 0) : 0;
+          return { code: item.code || item.account || "-", allnum, num: item.num || [] };
+        });
+
+        tbody.innerHTML = rows.map(row => `
+          <tr>
+            <td>${row.code}</td>
+            <td>${row.allnum}</td>
+            <td>${row.num.join(" / ")}</td>
+          </tr>
+        `).join("");
+
+        showResult(`统计完成，共 ${rows.length} 条`);
+      } catch (error) {
+        showResult(error.message || "服务异常", true);
+      }
+    });
+  </script>
+</body>
+</html>

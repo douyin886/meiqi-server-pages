@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>美洽云-单选IP</title>
+  <link rel="stylesheet" href="/meiqi.css">
+</head>
+<body>
+  <div class="mq-shell" style="align-items:flex-start;padding-top:32px;">
+  <div class="mq-app">
+    <div class="mq-nav">
+      <a href="/">← 返回</a>
+      <h2 class="mq-title">美洽云-单选IP</h2>
+    </div>
+
+    <input id="cardCode" class="mq-input" style="width:100%;margin-bottom:12px;border:1px solid #dcdfe6;border-radius:4px;" placeholder="请输入卡密">
+    <button id="btnLoad" class="mq-btn mq-btn-primary mq-btn-block" type="button">加载可用IP</button>
+    <div style="height:12px"></div>
+    <select id="ipList" class="mq-textarea" style="min-height:180px;"></select>
+    <div style="height:12px"></div>
+    <button id="btnApply" class="mq-btn mq-btn-success mq-btn-block" type="button">应用所选IP</button>
+    <div id="toast" class="mq-toast"></div>
+  </div>
+  </div>
+
+  <script src="/meiqi.js"></script>
+  <script>
+    const cardCode = document.querySelector("#cardCode");
+    const ipList = document.querySelector("#ipList");
+    const toast = document.querySelector("#toast");
+
+    document.querySelector("#btnLoad").addEventListener("click", async () => {
+      const code = parseSingleCard(cardCode.value);
+      if (!code) return showToast(toast, "卡密错误", true);
+      try {
+        const result = await getQrCode({ code, codeType: 2 });
+        if (result.code !== 200) {
+          showToast(toast, `卡密未激活或者卡密错误(${result.code})`, true);
+          return;
+        }
+        const host = (result.data.url || "").replace(/^https?:\/\//, "").split("/")[0];
+        ipList.innerHTML = `<option>${host || "暂无IP"}</option>`;
+        showToast(toast, "IP 列表已加载");
+      } catch (error) {
+        showToast(toast, error.message || "加载失败", true);
+      }
+    });
+
+    document.querySelector("#btnApply").addEventListener("click", () => {
+      const value = ipList.value;
+      if (!value || value === "暂无IP") return showToast(toast, "请先加载IP", true);
+      showToast(toast, `已选择 IP：${value}`);
+    });
+  </script>
+</body>
+</html>

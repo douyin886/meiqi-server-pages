@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>卡密查询</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="shell topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark"></span>
+      <span>卡密查询</span>
+    </a>
+    <nav class="nav">
+      <a href="/">首页</a>
+      <a href="/fenshang.html">粉商查询</a>
+      <a href="/admin" class="nav-pill">后台管理</a>
+    </nav>
+  </header>
+
+  <main class="shell">
+    <section class="hero query-only">
+      <div>
+        <span class="eyebrow">独立查询页面</span>
+        <h1>输入卡密打开对应页面</h1>
+        <p id="siteNotice">请输入有效卡密进行查询，验证成功后会显示对应的本地页面入口。</p>
+      </div>
+
+      <section class="query-card" id="query">
+        <h2>卡密验证</h2>
+        <p class="hint">成功验证会扣减 1 次数量，并返回本地黑玄武入口。</p>
+
+        <form id="queryForm">
+          <div class="field">
+            <label for="cardKey">查询卡密</label>
+            <input id="cardKey" name="cardKey" type="text" autocomplete="off" placeholder="例如：UU-F0dY7L0oDhZo6rTOzl" required>
+          </div>
+          <button class="button button-primary" type="submit">提交查询</button>
+        </form>
+
+        <div class="result-box" id="resultBox"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="shell footer">
+    © 2026 本地查询 · 独立查询页
+  </footer>
+
+  <script>
+    const queryForm = document.querySelector("#queryForm");
+    const resultBox = document.querySelector("#resultBox");
+
+    function showResult(html, isError = false) {
+      resultBox.classList.add("is-visible");
+      resultBox.style.background = isError ? "#fef2f2" : "#f5f3ff";
+      resultBox.style.borderColor = isError ? "#fecaca" : "#ddd6fe";
+      resultBox.innerHTML = html;
+    }
+
+    queryForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const cardKey = new FormData(queryForm).get("cardKey").trim();
+      showResult("<strong>正在验证...</strong><span>请稍候</span>");
+
+      try {
+        const response = await fetch("/api/query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cardKey })
+        });
+        const data = await response.json();
+
+        if (!data.ok) {
+          showResult(`<strong>验证失败</strong><span>${data.message}</span>`, true);
+          return;
+        }
+
+        showResult(`
+          <strong>${data.result.title}</strong>
+          <div>入口名称：${data.result.lineName}</div>
+          <div>剩余数量：${data.result.remaining}</div>
+          <a class="result-link" href="${data.result.lineUrl}">打开查询页面</a>
+        `);
+      } catch (error) {
+        showResult(`<strong>服务异常</strong><span>${error.message}</span>`, true);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>美洽云-批量更换二维码</title>
+  <link rel="stylesheet" href="/meiqi.css">
+</head>
+<body>
+  <div class="mq-shell" style="align-items:flex-start;padding-top:32px;">
+  <div class="mq-app">
+    <div class="mq-nav">
+      <a href="/">← 返回</a>
+      <h2 class="mq-title">美洽云-批量更换二维码</h2>
+    </div>
+
+    <div class="mq-input-row" style="margin-bottom:12px;">
+      <select id="codeType" class="mq-select">
+        <option value="0">微信</option>
+        <option value="1">QQ</option>
+        <option value="2">浏览器</option>
+        <option value="3">抖音</option>
+        <option value="4">微博</option>
+      </select>
+      <input class="mq-input" value="批量更换" disabled>
+    </div>
+
+    <textarea id="cardsInput" class="mq-textarea" placeholder="一行一个卡密，支持多个"></textarea>
+    <div style="height:15px"></div>
+    <button id="btnBatch" class="mq-btn mq-btn-primary mq-btn-block" type="button">批量更换二维码</button>
+    <div id="toast" class="mq-toast"></div>
+  </div>
+  </div>
+
+  <script src="/meiqi.js"></script>
+  <script>
+    const cardsInput = document.querySelector("#cardsInput");
+    const btnBatch = document.querySelector("#btnBatch");
+    const toast = document.querySelector("#toast");
+
+    btnBatch.addEventListener("click", async () => {
+      const code = parseMultiCards(cardsInput.value);
+      if (!code) return showToast(toast, "卡密错误", true);
+
+      btnBatch.disabled = true;
+      try {
+        const result = await batchChange({
+          code,
+          codeType: Number(document.querySelector("#codeType").value)
+        });
+        if (result.code !== 200) {
+          showToast(toast, result.msg || `操作失败(${result.code})`, true);
+          return;
+        }
+        showToast(toast, "批量更换成功");
+      } catch (error) {
+        showToast(toast, error.message || "操作失败", true);
+      } finally {
+        btnBatch.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

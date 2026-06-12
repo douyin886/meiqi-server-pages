@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>美洽云-统计批量查询</title>
+  <link rel="stylesheet" href="/meiqi.css">
+</head>
+<body class="mq-stats-page">
+  <div class="app-container">
+    <div class="nav">
+      <a class="link-type" href="/">← 返回</a>
+      <h2 class="title">美洽云-统计批量查询1</h2>
+    </div>
+
+    <textarea id="cardsInput" class="mq-textarea" placeholder="一行一个卡密，支持多个"></textarea>
+    <div class="mq-stats-gap"></div>
+
+    <div class="mq-stats-actions">
+      <button id="btnQuery" class="mq-btn mq-btn-primary mq-stats-btn" type="button">查询</button>
+      <button id="btnExport" class="mq-btn mq-btn-success mq-stats-btn" type="button">导出Excel</button>
+    </div>
+
+    <div class="mq-table-wrap">
+      <table class="mq-table" id="statsTable">
+        <thead>
+          <tr id="headerRow">
+            <th>卡密</th>
+            <th>总数</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="toast" class="mq-toast"></div>
+  </div>
+
+  <script src="/meiqi.js"></script>
+  <script>
+    const cardsInput = document.querySelector("#cardsInput");
+    const btnQuery = document.querySelector("#btnQuery");
+    const btnExport = document.querySelector("#btnExport");
+    const tbody = document.querySelector("#statsTable tbody");
+    const toast = document.querySelector("#toast");
+    const headerDates = buildHeaderDates();
+    let tableData = [];
+
+    const headerRow = document.querySelector("#headerRow");
+    headerDates.forEach(date => {
+      const th = document.createElement("th");
+      th.textContent = date;
+      headerRow.appendChild(th);
+    });
+
+    btnQuery.addEventListener("click", async () => {
+      const code = parseMultiCards(cardsInput.value);
+      if (!code) return showToast(toast, "卡密错误", true);
+
+      btnQuery.disabled = true;
+      try {
+        const result = await getCount({ code });
+        if (result.code !== 200) {
+          showToast(toast, `卡密未激活或者卡密错误(${result.code})`, true);
+          return;
+        }
+
+        tableData = (result.data || []).map(row => {
+          const nums = row.num || [];
+          return {
+            codes: row.codes || row.code || "-",
+            total: nums.reduce((sum, n) => sum + n, 0),
+            num: nums
+          };
+        });
+
+        if (tableData.length > 2) tableData.shift();
+
+        tbody.innerHTML = tableData.map(row => `
+          <tr>
+            <td>${row.codes}</td>
+            <td>${row.total}</td>
+            ${headerDates.map((_, i) => `<td>${row.num[i] ?? 0}</td>`).join("")}
+          </tr>
+        `).join("");
+
+        showToast(toast, "查询成功");
+      } catch (error) {
+        showToast(toast, error.message || "查询失败", true);
+      } finally {
+        btnQuery.disabled = false;
+      }
+    });
+
+    btnExport.addEventListener("click", () => {
+      if (!tableData.length) return showToast(toast, "暂无导出数据", true);
+      const lines = [["卡密", "总数", ...headerDates].join(",")];
+      tableData.forEach(row => {
+        lines.push([row.codes, row.total, ...row.num].join(","));
+      });
+      const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `访客统计${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      showToast(toast, "导出成功");
+    });
+  </script>
+</body>
+</html>

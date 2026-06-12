@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>天马云查询后台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="admin-body">
+  <header class="shell topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark"></span>
+      <span>后台管理</span>
+    </a>
+    <nav class="nav">
+      <a href="/">返回首页</a>
+      <a href="/fenshang.html">粉商页面</a>
+      <a href="#cards">卡密列表</a>
+    </nav>
+  </header>
+
+  <main class="shell admin-layout">
+    <aside class="panel">
+      <h2>管理员登录</h2>
+      <p class="hint">登录后可新增卡密、设置数量或给已有卡密追加数量。</p>
+
+      <form id="loginForm">
+        <div class="field">
+          <label for="password">后台密码</label>
+          <input id="password" name="password" type="password" placeholder="默认：admin123" required>
+        </div>
+        <button class="button button-primary" type="submit">登录后台</button>
+      </form>
+      <div class="toast" id="loginToast"></div>
+
+      <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 24px 0;">
+
+      <h2>新增卡密</h2>
+      <form id="cardForm">
+        <div class="field">
+          <label for="cardKey">卡密</label>
+          <input id="cardKey" name="cardKey" type="text" placeholder="UU-xxxxxxxxxxxxxxxx" required>
+        </div>
+        <div class="field">
+          <label for="title">显示名称</label>
+          <input id="title" name="title" type="text" value="粉商查询" required>
+        </div>
+        <div class="field">
+          <label for="lineName">线路名称</label>
+          <input id="lineName" name="lineName" type="text" value="粉商查询-线路1" required>
+        </div>
+        <div class="field">
+          <label for="lineUrl">线路地址</label>
+          <input id="lineUrl" name="lineUrl" type="text" value="/fenshang.html" required>
+        </div>
+        <div class="field">
+          <label for="quantity">初始数量</label>
+          <input id="quantity" name="quantity" type="number" min="0" value="10" required>
+        </div>
+        <button class="button button-primary" type="submit">新增卡密</button>
+      </form>
+      <div class="toast" id="formToast"></div>
+
+      <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 24px 0;">
+
+      <h2>随机生成粉商卡密</h2>
+      <form id="generateForm">
+        <div class="field">
+          <label for="genPrefix">卡密前缀</label>
+          <input id="genPrefix" name="prefix" type="text" value="BM" required>
+        </div>
+        <div class="field">
+          <label for="genQuantity">生成数量次数</label>
+          <input id="genQuantity" name="quantity" type="number" min="0" value="100" required>
+        </div>
+        <button class="button button-primary" type="submit">随机生成并保存</button>
+      </form>
+      <div class="toast" id="generateToast"></div>
+
+      <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 24px 0;">
+
+      <h2>指定卡密加数量</h2>
+      <form id="addByKeyForm">
+        <div class="field">
+          <label for="targetCardKey">指定卡密</label>
+          <input id="targetCardKey" name="cardKey" type="text" placeholder="输入完整卡密" required>
+        </div>
+        <div class="field">
+          <label for="addAmount">增加数量</label>
+          <input id="addAmount" name="amount" type="number" min="1" value="10" required>
+        </div>
+        <button class="button button-primary" type="submit">给指定卡密加量</button>
+      </form>
+      <div class="toast" id="addByKeyToast"></div>
+    </aside>
+
+    <section class="panel" id="cards">
+      <h2>卡密列表</h2>
+      <p class="hint">“+数量”会给当前卡密追加次数；“停用/启用”用于控制前台是否可以查询。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>卡密</th>
+              <th>名称</th>
+              <th>线路</th>
+              <th>数量</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="cardRows">
+            <tr>
+              <td colspan="6">请先登录后台</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const loginForm = document.querySelector("#loginForm");
+    const cardForm = document.querySelector("#cardForm");
+    const cardRows = document.querySelector("#cardRows");
+    const loginToast = document.querySelector("#loginToast");
+    const formToast = document.querySelector("#formToast");
+    const generateForm = document.querySelector("#generateForm");
+    const generateToast = document.querySelector("#generateToast");
+    const addByKeyForm = document.querySelector("#addByKeyForm");
+    const addByKeyToast = document.querySelector("#addByKeyToast");
+    let token = localStorage.getItem("tm_admin_token") || "";
+    let cards = [];
+
+    function authHeaders() {
+      return {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      };
+    }
+
+    function setToast(target, text, isError = false) {
+      target.textContent = text;
+      target.style.color = isError ? "#dc2626" : "#5b21b6";
+    }
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: {
+          ...(options.headers || {}),
+          ...(token ? { "Authorization": `Bearer ${token}` } : {})
+        }
+      });
+      const data = await response.json();
+      if (!data.ok) throw new Error(data.message || "操作失败");
+      return data;
+    }
+
+    function renderCards() {
+      if (!cards.length) {
+        cardRows.innerHTML = `<tr><td colspan="6">暂无卡密</td></tr>`;
+        return;
+      }
+
+      cardRows.innerHTML = cards.map(card => `
+        <tr>
+          <td><strong>${card.cardKey}</strong></td>
+          <td>${card.title}</td>
+          <td>
+            <div>${card.lineName}</div>
+            <small>${card.lineUrl}</small>
+          </td>
+          <td><strong>${card.quantity}</strong></td>
+          <td><span class="tag ${card.status === "paused" ? "paused" : ""}">${card.status === "paused" ? "停用" : "启用"}</span></td>
+          <td>
+            <div class="row-actions">
+              <button class="mini-button" onclick="addQuantity('${card.id}')">+数量</button>
+              <button class="mini-button" onclick="setQuantity('${card.id}')">设数量</button>
+              <button class="mini-button" onclick="toggleStatus('${card.id}')">${card.status === "paused" ? "启用" : "停用"}</button>
+              <button class="mini-button danger" onclick="removeCard('${card.id}')">删除</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadCards() {
+      try {
+        const data = await api("/api/admin/cards");
+        cards = data.cards;
+        renderCards();
+        setToast(loginToast, "已登录");
+      } catch (error) {
+        cardRows.innerHTML = `<tr><td colspan="6">请先登录后台</td></tr>`;
+        setToast(loginToast, error.message, true);
+      }
+    }
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const password = new FormData(loginForm).get("password");
+
+      try {
+        const response = await fetch("/api/admin/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password })
+        });
+        const data = await response.json();
+        if (!data.ok) throw new Error(data.message);
+
+        token = data.token;
+        localStorage.setItem("tm_admin_token", token);
+        setToast(loginToast, "登录成功");
+        await loadCards();
+      } catch (error) {
+        setToast(loginToast, error.message, true);
+      }
+    });
+
+    cardForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = Object.fromEntries(new FormData(cardForm).entries());
+
+      try {
+        await api("/api/admin/cards", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify(body)
+        });
+        setToast(formToast, "新增成功");
+        cardForm.reset();
+        cardForm.quantity.value = 10;
+        cardForm.title.value = "粉商查询";
+        cardForm.lineName.value = "粉商查询-线路1";
+        cardForm.lineUrl.value = "/fenshang.html";
+        await loadCards();
+      } catch (error) {
+        setToast(formToast, error.message, true);
+      }
+    });
+
+    generateForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = {
+        ...Object.fromEntries(new FormData(generateForm).entries()),
+        title: "粉商查询",
+        lineName: "粉商查询-线路1",
+        lineUrl: "/fenshang.html"
+      };
+
+      try {
+        const data = await api("/api/admin/cards/generate", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify(body)
+        });
+        setToast(generateToast, `生成成功：${data.card.cardKey}`);
+        await loadCards();
+      } catch (error) {
+        setToast(generateToast, error.message, true);
+      }
+    });
+
+    addByKeyForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = Object.fromEntries(new FormData(addByKeyForm).entries());
+
+      try {
+        const data = await api("/api/admin/cards/add-by-key", {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify(body)
+        });
+        setToast(addByKeyToast, `加量成功，当前数量：${data.card.quantity}`);
+        await loadCards();
+      } catch (error) {
+        setToast(addByKeyToast, error.message, true);
+      }
+    });
+
+    async function addQuantity(id) {
+      const amount = prompt("请输入要追加的数量", "10");
+      if (amount === null) return;
+
+      try {
+        await api(`/api/admin/cards/${id}`, {
+          method: "PATCH",
+          headers: authHeaders(),
+          body: JSON.stringify({ action: "add", amount })
+        });
+        await loadCards();
+      } catch (error) {
+        alert(error.message);
+      }
+    }
+
+    async function setQuantity(id) {
+      const current = cards.find(card => card.id === id);
+      const quantity = prompt("请输入新的数量", current ? current.quantity : "0");
+      if (quantity === null) return;
+
+      try {
+        await api(`/api/admin/cards/${id}`, {
+          method: "PATCH",
+          headers: authHeaders(),
+          body: JSON.stringify({ action: "set", quantity })
+        });
+        await loadCards();
+      } catch (error) {
+        alert(error.message);
+      }
+    }
+
+    async function toggleStatus(id) {
+      const current = cards.find(card => card.id === id);
+      if (!current) return;
+
+      try {
+        await api(`/api/admin/cards/${id}`, {
+          method: "PATCH",
+          headers: authHeaders(),
+          body: JSON.stringify({
+            ...current,
+            status: current.status === "paused" ? "active" : "paused"
+          })
+        });
+        await loadCards();
+      } catch (error) {
+        alert(error.message);
+      }
+    }
+
+    async function removeCard(id) {
+      if (!confirm("确定删除这个卡密吗？")) return;
+
+      try {
+        await api(`/api/admin/cards/${id}`, {
+          method: "DELETE",
+          headers: authHeaders()
+        });
+        await loadCards();
+      } catch (error) {
+        alert(error.message);
+      }
+    }
+
+    if (token) {
+      loadCards();
+    }
+  </script>
+</body>
+</html>

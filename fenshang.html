@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>粉商查询</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+</head>
+<body class="fs-body">
+  <main class="fs-page">
+    <section class="fs-card">
+      <header class="fs-header">
+        <div>
+          <h1>粉商查询</h1>
+          <p>云客服工作台 · 对接原站接口</p>
+        </div>
+        <span class="fs-status" id="visitorCount">今日新增访客 -</span>
+      </header>
+
+      <div class="fs-input-row">
+        <select id="channelType" class="fs-channel-select">
+          <option value="0">微信</option>
+          <option value="1">QQ</option>
+          <option value="2">浏览器</option>
+          <option value="3">抖音</option>
+          <option value="4">微博</option>
+        </select>
+        <input id="cardKey" class="fs-card-key-inline" type="text" placeholder="请输入查询卡密" autocomplete="off">
+      </div>
+
+      <div class="fs-qr-area" id="qrArea" style="display:none;">
+        <div class="fs-qr-single">
+          <canvas id="qrCanvas"></canvas>
+        </div>
+      </div>
+
+      <section class="fs-actions">
+        <button type="button" id="btnQr" class="fs-main-button">获取二维码</button>
+        <button type="button" id="btnCopy" disabled>复制链接</button>
+        <button type="button" id="btnStats">统计批量查询</button>
+      </section>
+
+      <div class="fs-result" id="fsResult"></div>
+
+      <section class="fs-channel-list">
+        <div>微信</div>
+        <div>QQ</div>
+        <div>浏览器</div>
+        <div>抖音</div>
+        <div>微博</div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    const CARD_RE = /^[a-zA-Z0-9]{2,5}-[a-zA-Z0-9]{8,}$/;
+    const channelType = document.querySelector("#channelType");
+    const cardKey = document.querySelector("#cardKey");
+    const visitorCount = document.querySelector("#visitorCount");
+    const qrArea = document.querySelector("#qrArea");
+    const qrCanvas = document.querySelector("#qrCanvas");
+    const fsResult = document.querySelector("#fsResult");
+    const btnQr = document.querySelector("#btnQr");
+    const btnCopy = document.querySelector("#btnCopy");
+    const btnStats = document.querySelector("#btnStats");
+    let currentQrUrl = "";
+
+    function showResult(text, isError = false) {
+      fsResult.style.display = "block";
+      fsResult.className = `fs-result ${isError ? "is-error" : "is-ok"}`;
+      fsResult.textContent = text;
+    }
+
+    function normalizeCard(value) {
+      return String(value || "").replace(/\s+/g, "").trim();
+    }
+
+    function validateCard(value) {
+      if (!CARD_RE.test(value)) {
+        showResult("卡密错误或未激活", true);
+        return false;
+      }
+      return true;
+    }
+
+    async function postApi(path, data) {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data)
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.msg || payload.message || `请求失败(${response.status})`);
+      }
+      return payload;
+    }
+
+    async function refreshVisitor() {
+      const account = normalizeCard(cardKey.value);
+      if (!validateCard(account)) return;
+
+      try {
+        const result = await postApi("/api/fenshang/getCount", { account });
+        if (result.code === 0 && result.data && result.data.length > 0) {
+          visitorCount.textContent = `今日新增访客 ${result.data[0].num[0] ?? "-"}`;
+        }
+      } catch (error) {
+        visitorCount.textContent = "今日新增访客 -";
+      }
+    }
+
+    async function fetchQr() {
+      const account = normalizeCard(cardKey.value);
+      if (!validateCard(account)) return;
+
+      btnQr.disabled = true;
+      showResult("正在获取二维码...");
+
+      try {
+        const result = await postApi("/api/fenshang/reQrcode", {
+          account,
+          type: Number(channelType.value)
+        });
+
+        if (result.code !== 0 || !result.data || !result.data.url) {
+          showResult(result.msg || "获取失败!", true);
+          return;
+        }
+
+        currentQrUrl = result.data.url;
+        btnCopy.disabled = false;
+        qrArea.style.display = "block";
+        await QRCode.toCanvas(qrCanvas, currentQrUrl, { width: 260, margin: 2 });
+        showResult("二维码获取成功");
+        await refreshVisitor();
+      } catch (error) {
+        showResult(error.message || "获取失败!", true);
+      } finally {
+        btnQr.disabled = false;
+      }
+    }
+
+    btnQr.addEventListener("click", fetchQr);
+    channelType.addEventListener("change", () => {
+      if (normalizeCard(cardKey.value)) fetchQr();
+    });
+
+    btnCopy.addEventListener("click", async () => {
+      if (!currentQrUrl) return;
+      try {
+        await navigator.clipboard.writeText(currentQrUrl);
+        showResult("链接已复制");
+      } catch {
+        showResult("复制失败，请手动复制", true);
+      }
+    });
+
+    btnStats.addEventListener("click", () => {
+      const account = normalizeCard(cardKey.value);
+      if (!validateCard(account)) return;
+      location.href = `/statistics?account=${encodeURIComponent(account)}`;
+    });
+
+    cardKey.addEventListener("blur", refreshVisitor);
+  </script>
+</body>
+</html>

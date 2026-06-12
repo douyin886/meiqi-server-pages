@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>粉商卡密后台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="fs-admin-body">
+  <main class="fs-admin-shell">
+    <section class="fs-admin-login" id="loginPanel">
+      <h1>粉商卡密后台</h1>
+      <p>用于粉商查询站的卡密生成和数量增加。</p>
+      <form id="loginForm">
+        <input name="password" type="password" placeholder="请输入后台密码" required>
+        <button type="submit">登录后台</button>
+      </form>
+      <div class="fs-admin-message" id="loginMessage"></div>
+    </section>
+
+    <section class="fs-admin-app" id="adminApp">
+      <header class="fs-admin-header">
+        <div>
+          <h1>粉商卡密增加系统</h1>
+          <p>目标站点：wh25bcp.arxbyk.cn，本地页面：/fenshang.html</p>
+        </div>
+        <div class="fs-admin-header-actions">
+          <a href="/fenshang.html">打开粉商页面</a>
+          <a href="/query.html">打开查询页</a>
+        </div>
+      </header>
+
+      <section class="fs-admin-grid">
+        <form class="fs-admin-panel" id="generateForm">
+          <h2>随机生成卡密</h2>
+          <label>
+            卡密前缀
+            <input name="prefix" type="text" value="BM" required>
+          </label>
+          <label>
+            初始数量
+            <input name="quantity" type="number" min="0" value="100" required>
+          </label>
+          <button type="submit">生成粉商卡密</button>
+          <div class="fs-admin-message" id="generateMessage"></div>
+        </form>
+
+        <form class="fs-admin-panel" id="addByKeyForm">
+          <h2>指定卡密加数量</h2>
+          <label>
+            指定卡密
+            <input name="cardKey" type="text" placeholder="例如：BM-DWAdP6leQOxi4q6nhL" required>
+          </label>
+          <label>
+            增加数量
+            <input name="amount" type="number" min="1" value="10" required>
+          </label>
+          <button type="submit">确认增加</button>
+          <div class="fs-admin-message" id="addMessage"></div>
+        </form>
+      </section>
+
+      <section class="fs-admin-panel">
+        <div class="fs-admin-list-title">
+          <h2>粉商卡密列表</h2>
+          <button type="button" id="refreshButton">刷新列表</button>
+        </div>
+        <div class="fs-admin-table-wrap">
+          <table class="fs-admin-table">
+            <thead>
+              <tr>
+                <th>卡密</th>
+                <th>数量</th>
+                <th>状态</th>
+                <th>线路</th>
+                <th>快捷操作</th>
+              </tr>
+            </thead>
+            <tbody id="cardRows">
+              <tr>
+                <td colspan="5">请先登录</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    const loginPanel = document.querySelector("#loginPanel");
+    const adminApp = document.querySelector("#adminApp");
+    const loginForm = document.querySelector("#loginForm");
+    const generateForm = document.querySelector("#generateForm");
+    const addByKeyForm = document.querySelector("#addByKeyForm");
+    const refreshButton = document.querySelector("#refreshButton");
+    const cardRows = document.querySelector("#cardRows");
+    const loginMessage = document.querySelector("#loginMessage");
+    const generateMessage = document.querySelector("#generateMessage");
+    const addMessage = document.querySelector("#addMessage");
+    let token = localStorage.getItem("fs_admin_token") || "";
+    let cards = [];
+
+    function setMessage(el, text, isError = false) {
+      el.textContent = text;
+      el.className = `fs-admin-message ${isError ? "is-error" : "is-ok"}`;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+      })[char]);
+    }
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...(options.headers || {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      });
+      const data = await response.json();
+      if (!data.ok) throw new Error(data.message || "操作失败");
+      return data;
+    }
+
+    function showApp() {
+      loginPanel.style.display = "none";
+      adminApp.style.display = "block";
+    }
+
+    function renderCards() {
+      const fenshangCards = cards.filter(card => card.lineUrl === "/fenshang.html" || card.title === "粉商查询");
+
+      if (!fenshangCards.length) {
+        cardRows.innerHTML = `<tr><td colspan="5">暂无粉商卡密</td></tr>`;
+        return;
+      }
+
+      cardRows.innerHTML = fenshangCards.map(card => `
+        <tr>
+          <td><strong>${escapeHtml(card.cardKey)}</strong></td>
+          <td>${escapeHtml(card.quantity)}</td>
+          <td>${card.status === "active" ? "启用" : "停用"}</td>
+          <td>${escapeHtml(card.lineName)}</td>
+          <td>
+            <button type="button" onclick="quickAdd('${escapeHtml(card.cardKey)}')">+10</button>
+            <button type="button" onclick="fillKey('${escapeHtml(card.cardKey)}')">填入</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadCards() {
+      const data = await api("/api/admin/cards");
+      cards = data.cards;
+      renderCards();
+    }
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const password = new FormData(loginForm).get("password");
+
+      try {
+        const data = await api("/api/admin/login", {
+          method: "POST",
+          body: JSON.stringify({ password })
+        });
+        token = data.token;
+        localStorage.setItem("fs_admin_token", token);
+        setMessage(loginMessage, "登录成功");
+        showApp();
+        await loadCards();
+      } catch (error) {
+        setMessage(loginMessage, error.message, true);
+      }
+    });
+
+    generateForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = {
+        ...Object.fromEntries(new FormData(generateForm).entries()),
+        title: "粉商查询",
+        lineName: "粉商查询-线路1",
+        lineUrl: "/fenshang.html"
+      };
+
+      try {
+        const data = await api("/api/admin/cards/generate", {
+          method: "POST",
+          body: JSON.stringify(body)
+        });
+        setMessage(generateMessage, `生成成功：${data.card.cardKey}`);
+        await loadCards();
+      } catch (error) {
+        setMessage(generateMessage, error.message, true);
+      }
+    });
+
+    addByKeyForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const body = Object.fromEntries(new FormData(addByKeyForm).entries());
+
+      try {
+        const data = await api("/api/admin/cards/add-by-key", {
+          method: "POST",
+          body: JSON.stringify(body)
+        });
+        setMessage(addMessage, `增加成功，当前数量：${data.card.quantity}`);
+        await loadCards();
+      } catch (error) {
+        setMessage(addMessage, error.message, true);
+      }
+    });
+
+    refreshButton.addEventListener("click", () => {
+      loadCards().catch(error => setMessage(addMessage, error.message, true));
+    });
+
+    async function quickAdd(cardKey) {
+      try {
+        const data = await api("/api/admin/cards/add-by-key", {
+          method: "POST",
+          body: JSON.stringify({ cardKey, amount: 10 })
+        });
+        setMessage(addMessage, `${cardKey} 已增加 10，当前数量：${data.card.quantity}`);
+        await loadCards();
+      } catch (error) {
+        setMessage(addMessage, error.message, true);
+      }
+    }
+
+    function fillKey(cardKey) {
+      addByKeyForm.cardKey.value = cardKey;
+      addByKeyForm.amount.focus();
+    }
+
+    if (token) {
+      showApp();
+      loadCards().catch(() => {
+        loginPanel.style.display = "block";
+        adminApp.style.display = "none";
+        localStorage.removeItem("fs_admin_token");
+      });
+    }
+  </script>
+</body>
+</html>

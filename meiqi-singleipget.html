@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>美洽云-单IP获取</title>
+  <link rel="stylesheet" href="/meiqi.css">
+</head>
+<body>
+  <div class="mq-shell" style="align-items:flex-start;padding-top:32px;">
+  <div class="mq-app">
+    <div class="mq-nav">
+      <a href="/">← 返回</a>
+      <h2 class="mq-title">美洽云-单IP获取</h2>
+    </div>
+
+    <div class="mq-input-row">
+      <select id="codeType" class="mq-select">
+        <option value="0">微信</option>
+        <option value="1">QQ</option>
+        <option value="2">浏览器</option>
+        <option value="3">抖音</option>
+        <option value="4">微博</option>
+      </select>
+      <input id="cardCode" class="mq-input" placeholder="请输入卡密进行查询">
+    </div>
+
+    <button id="btnGet" class="mq-btn mq-btn-primary mq-btn-block" type="button">获取IP信息</button>
+    <div id="resultBox" class="mq-panel" style="text-align:left;">
+      <p><strong>链接：</strong><span id="urlText"></span></p>
+      <p><strong>域名/IP：</strong><span id="ipText"></span></p>
+      <p><strong>状态：</strong><span id="statusText"></span></p>
+    </div>
+    <div id="toast" class="mq-toast"></div>
+  </div>
+  </div>
+
+  <script src="/meiqi.js"></script>
+  <script>
+    const toast = document.querySelector("#toast");
+    const resultBox = document.querySelector("#resultBox");
+
+    document.querySelector("#btnGet").addEventListener("click", async () => {
+      const code = parseSingleCard(document.querySelector("#cardCode").value);
+      if (!code) return showToast(toast, "卡密错误", true);
+
+      try {
+        const result = await getQrCode({
+          code,
+          codeType: Number(document.querySelector("#codeType").value)
+        });
+        if (result.code !== 200) {
+          showToast(toast, `卡密未激活或者卡密错误(${result.code})`, true);
+          return;
+        }
+        const url = result.data.url || "";
+        const host = url.replace(/^https?:\/\//, "").split("/")[0];
+        document.querySelector("#urlText").textContent = url;
+        document.querySelector("#ipText").textContent = host;
+        document.querySelector("#statusText").textContent = String(result.data.status) === "0" ? "正常" : "封禁";
+        resultBox.classList.add("is-visible");
+        showToast(toast, "获取成功");
+      } catch (error) {
+        showToast(toast, error.message || "获取失败", true);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>美洽云卡密后台</title>
+  <link rel="icon" href="/logo/favicon.png">
+  <link rel="stylesheet" href="/meiqi.css">
+  <link rel="stylesheet" href="/meiqi-admin.css">
+</head>
+<body>
+  <div class="mq-shell mq-admin-shell">
+    <section class="mq-admin-login" id="loginPanel">
+      <img class="mq-admin-logo" src="/logo/favicon.png" alt="美洽云">
+      <h1>美洽云卡密后台</h1>
+      <p>随机生成卡密 · 指定卡密加数量</p>
+      <form id="loginForm">
+        <input name="password" type="password" placeholder="后台密码，默认 admin123" required>
+        <button class="mq-btn mq-btn-primary mq-btn-block" type="submit">登录</button>
+      </form>
+      <div id="loginMessage" class="mq-toast"></div>
+      <a class="mq-admin-back" href="/">返回美洽云首页</a>
+    </section>
+
+    <section class="mq-admin-app" id="adminApp">
+      <header class="mq-admin-header">
+        <div class="mq-admin-brand">
+          <img src="/logo/favicon.png" alt="美洽云">
+          <div>
+            <h1>卡密数量管理</h1>
+            <p>仅管理本地卡密次数，不影响美洽云原站账号</p>
+          </div>
+        </div>
+        <div class="mq-admin-header-actions">
+          <a class="mq-btn mq-btn-plain" href="/">美洽云首页</a>
+          <button class="mq-btn mq-btn-primary" type="button" id="refreshButton">刷新列表</button>
+        </div>
+      </header>
+
+      <div class="mq-admin-grid mq-admin-grid-3">
+        <form class="mq-admin-card" id="generateForm">
+          <h2>批量生成卡密</h2>
+          <label>卡密前缀<input name="prefix" type="text" value="BM" required></label>
+          <label>每张初始次数<input name="quantity" type="number" min="0" value="100" required></label>
+          <label>生成张数<input name="count" type="number" min="1" max="500" value="10" required></label>
+          <button class="mq-btn mq-btn-primary mq-btn-block" type="submit">批量生成并下载</button>
+          <div id="generateMessage" class="mq-toast"></div>
+        </form>
+
+        <form class="mq-admin-card" id="addByKeyForm">
+          <h2>指定卡密加剩余次数</h2>
+          <label>卡密<input name="cardKey" type="text" placeholder="输入完整卡密" required></label>
+          <label>增加数量<input name="amount" type="number" min="1" value="10" required></label>
+          <button class="mq-btn mq-btn-success mq-btn-block" type="submit">确认增加</button>
+          <div id="addMessage" class="mq-toast"></div>
+        </form>
+
+        <form class="mq-admin-card" id="addByDateForm">
+          <h2>指定日期加统计数量</h2>
+          <label>卡密<input name="cardKey" type="text" placeholder="输入完整卡密" required></label>
+          <label>日期<input id="statsDate" name="date" type="date" required></label>
+          <label>增加数量<input name="amount" type="number" min="1" value="10" required></label>
+          <button class="mq-btn mq-btn-primary mq-btn-block" type="submit">给该日期加量</button>
+          <div id="addDateMessage" class="mq-toast"></div>
+        </form>
+      </div>
+
+      <section class="mq-admin-card mq-admin-table-card">
+        <h2>卡密列表</h2>
+        <div class="mq-table-wrap">
+          <table class="mq-table">
+            <thead>
+              <tr>
+                <th>卡密</th>
+                <th>名称</th>
+                <th>剩余次数</th>
+                <th>7日统计合计</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="cardRows">
+              <tr><td colspan="6">请先登录</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </div>
+
+  <script>
+    const loginPanel = document.querySelector("#loginPanel");
+    const adminApp = document.querySelector("#adminApp");
+    const loginForm = document.querySelector("#loginForm");
+    const generateForm = document.querySelector("#generateForm");
+    const addByKeyForm = document.querySelector("#addByKeyForm");
+    const addByDateForm = document.querySelector("#addByDateForm");
+    const statsDate = document.querySelector("#statsDate");
+    const cardRows = document.querySelector("#cardRows");
+    const loginMessage = document.querySelector("#loginMessage");
+    const generateMessage = document.querySelector("#generateMessage");
+    const addMessage = document.querySelector("#addMessage");
+    const addDateMessage = document.querySelector("#addDateMessage");
+    let token = localStorage.getItem("meiqi_admin_token") || "";
+    let cards = [];
+
+    function showMsg(el, text, isError = false) {
+      el.style.display = "block";
+      el.className = `mq-toast ${isError ? "is-error" : "is-ok"}`;
+      el.textContent = text;
+    }
+
+    function esc(value) {
+      return String(value).replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
+      })[c]);
+    }
+
+    function downloadCardKeys(cardList) {
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const content = cardList.map(card => card.cardKey).join("\n") + "\n";
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `美洽云卡密-${cardList.length}张-${stamp}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          ...(options.headers || {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      });
+      const data = await response.json();
+      if (!data.ok) throw new Error(data.message || "操作失败");
+      return data;
+    }
+
+    function showApp() {
+      loginPanel.style.display = "none";
+      adminApp.style.display = "block";
+    }
+
+    function renderCards() {
+      if (!cards.length) {
+        cardRows.innerHTML = `<tr><td colspan="6">暂无卡密</td></tr>`;
+        return;
+      }
+
+      cardRows.innerHTML = cards.map(card => `
+        <tr>
+          <td><strong>${esc(card.cardKey)}</strong></td>
+          <td>${esc(card.title)}</td>
+          <td><strong>${esc(card.quantity)}</strong></td>
+          <td><strong>${esc(card.dailyTotal || 0)}</strong></td>
+          <td>${card.status === "active" ? "启用" : "停用"}</td>
+          <td class="mq-admin-actions">
+            <button type="button" onclick="fillDateForm('${esc(card.cardKey)}')">填日期</button>
+            <button type="button" onclick="quickAdd('${esc(card.id)}')">+10</button>
+            <button type="button" onclick="setQty('${esc(card.id)}')">设数量</button>
+            <button type="button" onclick="toggleCard('${esc(card.id)}')">${card.status === "paused" ? "启用" : "停用"}</button>
+            <button type="button" class="danger" onclick="removeCard('${esc(card.id)}')">删除</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadCards() {
+      const data = await api("/api/admin/cards");
+      cards = data.cards;
+      renderCards();
+    }
+
+    loginForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      try {
+        const password = new FormData(loginForm).get("password");
+        const res = await fetch("/api/admin/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.message);
+        token = data.token;
+        localStorage.setItem("meiqi_admin_token", token);
+        showMsg(loginMessage, "登录成功");
+        showApp();
+        await loadCards();
+      } catch (err) {
+        showMsg(loginMessage, err.message, true);
+      }
+    });
+
+    generateForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const body = {
+        ...Object.fromEntries(new FormData(generateForm).entries()),
+        title: "美洽云",
+        lineName: "美洽云查询",
+        lineUrl: "/"
+      };
+      try {
+        const data = await api("/api/admin/cards/generate", {
+          method: "POST",
+          body: JSON.stringify(body)
+        });
+        const created = data.cards || (data.card ? [data.card] : []);
+        downloadCardKeys(created);
+        showMsg(generateMessage, `生成成功，已下载 ${created.length} 张卡密`);
+        await loadCards();
+      } catch (err) {
+        showMsg(generateMessage, err.message, true);
+      }
+    });
+
+    statsDate.value = new Date().toISOString().slice(0, 10);
+
+    function fillDateForm(cardKey) {
+      addByDateForm.cardKey.value = cardKey;
+      addByDateForm.amount.focus();
+    }
+
+    addByDateForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(addByDateForm).entries());
+      try {
+        const data = await api("/api/admin/cards/add-by-date", {
+          method: "POST",
+          body: JSON.stringify(body)
+        });
+        showMsg(addDateMessage, data.message || "日期加量成功");
+        await loadCards();
+      } catch (err) {
+        showMsg(addDateMessage, err.message, true);
+      }
+    });
+
+    addByKeyForm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(addByKeyForm).entries());
+      try {
+        const data = await api("/api/admin/cards/add-by-key", {
+          method: "POST",
+          body: JSON.stringify(body)
+        });
+        showMsg(addMessage, `加量成功，当前数量：${data.card.quantity}`);
+        await loadCards();
+      } catch (err) {
+        showMsg(addMessage, err.message, true);
+      }
+    });
+
+    document.querySelector("#refreshButton").addEventListener("click", () => {
+      loadCards().catch(err => showMsg(addMessage, err.message, true));
+    });
+
+    async function quickAdd(id) {
+      try {
+        await api(`/api/admin/cards/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ action: "add", amount: 10 })
+        });
+        await loadCards();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function setQty(id) {
+      const card = cards.find(c => c.id === id);
+      const qty = prompt("请输入新的数量", card ? card.quantity : "0");
+      if (qty === null) return;
+      try {
+        await api(`/api/admin/cards/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ action: "set", quantity: qty })
+        });
+        await loadCards();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function toggleCard(id) {
+      const card = cards.find(c => c.id === id);
+      if (!card) return;
+      try {
+        await api(`/api/admin/cards/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            ...card,
+            status: card.status === "paused" ? "active" : "paused"
+          })
+        });
+        await loadCards();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    async function removeCard(id) {
+      if (!confirm("确定删除这个卡密吗？")) return;
+      try {
+        await api(`/api/admin/cards/${id}`, { method: "DELETE" });
+        await loadCards();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    if (token) {
+      showApp();
+      loadCards().catch(() => {
+        localStorage.removeItem("meiqi_admin_token");
+        loginPanel.style.display = "block";
+        adminApp.style.display = "none";
+      });
+    }
+  </script>
+</body>
+</html>
